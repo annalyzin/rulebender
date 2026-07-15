@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RuleBender — Policy Loophole Red-Teaming</title>
+<style>
+  :root{
+    --bg:#0e1117; --panel:#161b24; --panel2:#1c2330; --line:#28303e;
+    --ink:#e7ecf3; --muted:#9aa7b8; --faint:#6b7789;
+    --accent:#5b9dff; --accent2:#3a6fd8;
+    --crit:#ff5d6c; --high:#ff9f43; --med:#ffd23f; --low:#4fd1a1; --info:#5b9dff;
+    --declared:#ff9f43; --verified:#4fd1a1; --none:#ff5d6c;
+    --chip:#222b3a;
+    --shadow:0 8px 30px rgba(0,0,0,.35);
+    --mono:'SF Mono',ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:1180px;margin:0 auto;padding:0 20px 80px}
+
+  /* Header */
+  header.top{position:sticky;top:0;z-index:40;background:rgba(14,17,23,.86);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+  .top-inner{max-width:1180px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;gap:14px}
+  .logo{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:-.02em;font-size:18px}
+  .logo .mark{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:grid;place-items:center;color:#fff;font-weight:800;font-size:15px;box-shadow:0 2px 10px rgba(91,157,255,.4)}
+  .logo .beta{font-size:10px;font-weight:600;color:var(--accent);border:1px solid var(--accent2);padding:1px 6px;border-radius:20px;letter-spacing:.04em;text-transform:uppercase}
+  .tagline{color:var(--muted);font-size:12.5px;margin-left:auto;text-align:right;line-height:1.35}
+  .modes{display:flex;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:4px}
+  .modes button{background:none;border:0;color:var(--muted);font-family:inherit;font-size:13px;font-weight:600;padding:7px 13px;border-radius:7px;cursor:pointer;transition:.15s}
+  .modes button.on{background:var(--accent);color:#fff}
+  .modes button:not(.on):hover{color:var(--ink)}
+
+  h1,h2,h3{letter-spacing:-.02em}
+  .section-title{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--faint);font-weight:700;margin:0 0 12px}
+
+  /* Pipeline */
+  .hero{padding:26px 0 8px}
+  .hero h2{font-size:24px;margin:0 0 6px}
+  .hero p{color:var(--muted);margin:0;max-width:760px}
+  .pipeline{display:flex;gap:8px;margin:20px 0 4px;flex-wrap:wrap}
+  .stage{flex:1;min-width:150px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;position:relative;transition:.25s}
+  .stage .num{font-family:var(--mono);font-size:11px;color:var(--faint)}
+  .stage .st-name{font-weight:700;font-size:14px;margin:3px 0 2px}
+  .stage .st-desc{font-size:12px;color:var(--muted);line-height:1.35}
+  .stage.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 6px 20px rgba(91,157,255,.15)}
+  .stage.done{border-color:#2c5e46}
+  .stage .tick{position:absolute;top:12px;right:12px;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:11px;opacity:0;transition:.25s}
+  .stage.done .tick{opacity:1;background:var(--low);color:#06281c;font-weight:800}
+  .stage.active .tick{opacity:1;background:var(--accent);color:#fff}
+  .spin{width:12px;height:12px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  /* Panels */
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;margin:16px 0}
+  .panel h3{margin:0 0 4px;font-size:17px}
+  .panel .sub{color:var(--muted);font-size:13px;margin:0 0 14px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:820px){.grid2{grid-template-columns:1fr}.tagline{display:none}}
+
+  .btn{background:var(--accent);color:#fff;border:0;font-family:inherit;font-weight:600;font-size:14px;padding:11px 20px;border-radius:9px;cursor:pointer;transition:.15s;display:inline-flex;align-items:center;gap:8px}
+  .btn:hover{background:var(--accent2)}
+  .btn:disabled{opacity:.5;cursor:default}
+  .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--ink)}
+  .btn.ghost:hover{border-color:var(--accent);color:var(--accent);background:transparent}
+
+  textarea,select,input{font-family:inherit;background:var(--panel2);border:1px solid var(--line);color:var(--ink);border-radius:9px;padding:10px 12px;font-size:13.5px;width:100%}
+  textarea{min-height:120px;resize:vertical;line-height:1.5}
+  label.fld{display:block;font-size:12px;color:var(--muted);font-weight:600;margin:0 0 5px;text-transform:uppercase;letter-spacing:.04em}
+  .scheme-pick{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+
+  /* verification map table */
+  table.facts{width:100%;border-collapse:collapse;font-size:13px}
+  table.facts th{text-align:left;color:var(--faint);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.05em;padding:8px 10px;border-bottom:1px solid var(--line)}
+  table.facts td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+  table.facts tr:hover td{background:var(--panel2)}
+  .fact-id{font-family:var(--mono);font-size:12px;color:var(--accent)}
+  .fact-desc{color:var(--muted);font-size:12px;margin-top:2px}
+  .pill{display:inline-block;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:20px;letter-spacing:.03em;white-space:nowrap}
+  .pill.declared{background:rgba(255,159,67,.15);color:var(--declared);border:1px solid rgba(255,159,67,.35)}
+  .pill.derived{background:rgba(91,157,255,.13);color:var(--accent);border:1px solid rgba(91,157,255,.3)}
+  .pill.v-cpf{background:rgba(79,209,161,.13);color:var(--verified);border:1px solid rgba(79,209,161,.3)}
+  .pill.v-none{background:rgba(255,93,108,.14);color:var(--none);border:1px solid rgba(255,93,108,.35)}
+  .pill.v-partial{background:rgba(255,210,63,.13);color:var(--med);border:1px solid rgba(255,210,63,.3)}
+  .flag{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--high);background:rgba(255,159,67,.1);border:1px solid rgba(255,159,67,.25);border-radius:6px;padding:2px 7px;margin:2px 4px 2px 0}
+  .flag.crit{color:var(--crit);background:rgba(255,93,108,.1);border-color:rgba(255,93,108,.3)}
+
+  .rulebox{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:14px;font-family:var(--mono);font-size:12.5px;line-height:1.7;color:var(--ink);overflow-x:auto;white-space:pre}
+  .rulebox .k{color:var(--accent)}
+  .rulebox .v{color:var(--low)}
+  .rulebox .c{color:var(--crit)}
+  .rulebox .n{color:var(--med)}
+
+  /* simulation */
+  .agents{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+  .agent{background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:14px}
+  .agent .a-head{display:flex;align-items:center;gap:9px;margin-bottom:8px}
+  .agent .av{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;font-size:16px;background:var(--chip)}
+  .agent .a-name{font-weight:700;font-size:13.5px}
+  .agent .a-role{font-size:11px;color:var(--faint)}
+  .agent .a-log{font-size:12px;color:var(--muted);min-height:34px}
+  .agent .a-count{font-family:var(--mono);font-size:11px;color:var(--accent);margin-top:6px}
+  .taxo{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 4px}
+  .taxo span{font-size:11px;color:var(--muted);background:var(--chip);border:1px solid var(--line);border-radius:20px;padding:3px 10px}
+
+  /* register */
+  .reg-toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:12px 16px;min-width:120px}
+  .stat .lbl{font-size:11px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;font-weight:600}
+  .stat .val{font-size:22px;font-weight:700;letter-spacing:-.02em;margin-top:2px}
+  .stat .val small{font-size:13px;color:var(--muted);font-weight:500}
+
+  .finding{background:var(--panel);border:1px solid var(--line);border-left-width:4px;border-radius:12px;margin-bottom:12px;overflow:hidden;transition:.2s}
+  .finding.sev-crit{border-left-color:var(--crit)}
+  .finding.sev-high{border-left-color:var(--high)}
+  .finding.sev-med{border-left-color:var(--med)}
+  .finding.patched{opacity:.6;border-left-color:var(--low)}
+  .f-head{display:flex;align-items:flex-start;gap:14px;padding:15px 18px;cursor:pointer}
+  .f-rank{font-family:var(--mono);font-size:12px;color:var(--faint);padding-top:2px;min-width:26px}
+  .f-main{flex:1;min-width:0}
+  .f-title{font-weight:700;font-size:15px;margin:0 0 4px;display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .f-meta{font-size:12px;color:var(--muted);display:flex;gap:14px;flex-wrap:wrap}
+  .f-meta b{color:var(--ink);font-weight:600}
+  .badge{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:2px 8px;border-radius:5px}
+  .badge.fraud{background:rgba(255,93,108,.15);color:var(--crit)}
+  .badge.gaming{background:rgba(255,210,63,.14);color:var(--med)}
+  .badge.attack{background:var(--chip);color:var(--muted);border:1px solid var(--line)}
+  .badge.patched{background:rgba(79,209,161,.15);color:var(--low)}
+  .f-scores{display:flex;gap:16px;align-items:center;padding-top:2px}
+  .score{text-align:center;min-width:52px}
+  .score .s-lbl{font-size:9.5px;color:var(--faint);text-transform:uppercase;letter-spacing:.03em}
+  .score .s-bar{height:5px;background:var(--line);border-radius:3px;margin:4px 0 2px;overflow:hidden}
+  .score .s-fill{height:100%;border-radius:3px}
+  .score .s-val{font-size:11px;font-weight:700}
+  .chev{color:var(--faint);transition:.2s;font-size:13px;padding-top:3px}
+  .finding.open .chev{transform:rotate(90deg)}
+  .f-body{max-height:0;overflow:hidden;transition:max-height .3s ease;border-top:0 solid var(--line)}
+  .finding.open .f-body{max-height:1400px;border-top:1px solid var(--line)}
+  .f-body-inner{padding:16px 18px}
+  .f-body h5{margin:0 0 5px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--faint)}
+  .f-body p{margin:0 0 14px;font-size:13.5px;color:var(--ink);line-height:1.55}
+  .patch-box{background:rgba(79,209,161,.06);border:1px solid rgba(79,209,161,.25);border-radius:10px;padding:13px 15px;margin-bottom:14px}
+  .patch-box h5{color:var(--low)}
+  .precedent{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:13px 15px}
+  .precedent h5{color:var(--high)}
+  .precedent .case{font-weight:700;font-size:13.5px;margin-bottom:3px}
+  .patch-btn{background:transparent;border:1px solid var(--low);color:var(--low);font-family:inherit;font-weight:600;font-size:12.5px;padding:7px 14px;border-radius:8px;cursor:pointer;margin-top:4px}
+  .patch-btn:hover{background:rgba(79,209,161,.12)}
+  .patch-btn.undo{border-color:var(--faint);color:var(--muted)}
+
+  .legal{font-size:12px;color:var(--muted)}
+  .legal code{font-family:var(--mono);color:var(--accent);font-size:11.5px}
+
+  .hidden{display:none!important}
+  .fade-in{animation:fade .4s ease}
+  @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+  /* applicant screening */
+  .risk-meter{display:flex;align-items:center;gap:16px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:16px 20px;margin-bottom:16px}
+  .risk-dial{width:96px;height:96px;border-radius:50%;display:grid;place-items:center;flex-shrink:0;position:relative}
+  .risk-dial .rd-val{font-size:26px;font-weight:800}
+  .risk-dial .rd-lbl{font-size:10px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em}
+  .incentive{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:13px 15px;margin-bottom:10px;border-left:3px solid var(--high)}
+  .incentive .i-t{font-weight:700;font-size:13.5px;margin-bottom:3px}
+  .incentive .i-d{font-size:12.5px;color:var(--muted)}
+  .kv{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .kv:last-child{border-bottom:0}
+  .kv span:first-child{color:var(--muted)}
+  .kv b{font-weight:600}
+  .note{font-size:12px;color:var(--faint);font-style:italic;margin-top:6px}
+  footer{border-top:1px solid var(--line);margin-top:40px;padding-top:20px;color:var(--faint);font-size:12px;line-height:1.6}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="top-inner">
+    <div class="logo"><span class="mark">R</span> RuleBender <span class="beta">Prototype</span></div>
+    <div class="modes">
+      <button id="mode-scheme" class="on" onclick="setMode('scheme')">Red-team a scheme</button>
+      <button id="mode-applicant" onclick="setMode('applicant')">Screen an applicant</button>
+    </div>
+    <div class="tagline">Adversarial policy stress-testing<br>Singapore work-pass regime · demo</div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<!-- ============ SCHEME MODE ============ -->
+<div id="view-scheme">
+
+  <div class="hero">
+    <h2>Stress-test the rules before they ship</h2>
+    <p>RuleBender formalises a scheme into an executable rule model, then turns adversarial agents loose on it — role-playing gaming employers, opportunistic applicants and intermediaries to surface exploits <em>before</em> launch. Findings are grounded in the real verification gaps and prosecuted abuse of Singapore's foreign-manpower regime.</p>
+  </div>
+
+  <!-- input -->
+  <div class="panel">
+    <div class="scheme-pick">
+      <div style="flex:1;min-width:260px">
+        <label class="fld">Scheme under test</label>
+        <select id="scheme-select">
+          <option value="spass" selected>S Pass &amp; Work Permit — Quota &amp; Levy (MOM)</option>
+          <option value="paste">＋ Paste new policy text…</option>
+        </select>
+      </div>
+      <div style="align-self:flex-end">
+        <button class="btn" id="run-btn" onclick="runPipeline()">▶ Run red-team</button>
+      </div>
+    </div>
+    <div id="paste-area" class="hidden" style="margin-top:14px">
+      <label class="fld">Policy prose (eligibility criteria, forms, T&amp;Cs)</label>
+      <textarea placeholder="Paste the scheme's public rule pages here. In the product the LLM drafts the structured rule model from this prose; the officer's 5-minute intake just confirms the verification map — the one part the public pages don't tell you."></textarea>
+      <p class="note">Prototype note: the loaded example (S Pass quota &amp; levy) is pre-analysed so you can see the full output. Pasting arbitrary text will reuse the worked example.</p>
+    </div>
+  </div>
+
+  <!-- pipeline -->
+  <div class="pipeline" id="pipeline">
+    <div class="stage" data-st="0"><span class="tick"></span><div class="num">STEP 1</div><div class="st-name">Rule formalisation</div><div class="st-desc">Extract eligibility predicates, benefit computation &amp; the verification map</div></div>
+    <div class="stage" data-st="1"><span class="tick"></span><div class="num">STEP 2</div><div class="st-name">Adversarial simulation</div><div class="st-desc">Personas maximise benefit against the model across the attack taxonomy</div></div>
+    <div class="stage" data-st="2"><span class="tick"></span><div class="num">STEP 3</div><div class="st-name">Judge &amp; score</div><div class="st-desc">Plausibility, expected loss, detectability, fraud vs. gaming</div></div>
+    <div class="stage" data-st="3"><span class="tick"></span><div class="num">STEP 4</div><div class="st-name">Loophole register</div><div class="st-desc">Ranked exploits + recommended patches; iterate until clean</div></div>
+  </div>
+
+  <div id="results" class="hidden">
+
+    <!-- rule model -->
+    <div class="panel fade-in" id="rule-panel">
+      <h3>① Rule model <span style="font-family:var(--mono);font-size:12px;color:var(--faint)">sps-spass-quota-levy · v2026-07</span></h3>
+      <p class="sub">Every fact records <b>how it is established</b> — self-declared, derived, or verified against a data source — because unverified declared fields are the red-team agent's attack surface.</p>
+
+      <div class="section-title" style="margin-top:6px">Verification map — the facts the scheme depends on</div>
+      <table class="facts">
+        <thead><tr><th style="width:26%">Fact</th><th>Source</th><th>Verified against</th><th>Lag</th><th style="width:30%">Attack-surface flags</th></tr></thead>
+        <tbody id="facts-body"></tbody>
+      </table>
+
+      <div class="grid2" style="margin-top:18px">
+        <div>
+          <div class="section-title">Eligibility &amp; benefit (executable core)</div>
+          <div class="rulebox" id="elig-box"></div>
+        </div>
+        <div>
+          <div class="section-title">Timing · composition · legal basis</div>
+          <div class="rulebox" id="meta-box"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- simulation -->
+    <div class="panel fade-in" id="sim-panel">
+      <h3>② Adversarial simulation</h3>
+      <p class="sub">Red-team agents attempt to maximise benefit subject to the rule model, drawing on a taxonomy of attack classes and a corpus of how gaming actually happens.</p>
+      <div class="taxo">
+        <span>Boundary probing</span><span>Unverified-field abuse</span><span>Composition / stacking</span><span>Timing attacks</span><span>Structural (shell entities)</span>
+      </div>
+      <div class="agents" id="agents" style="margin-top:14px"></div>
+    </div>
+
+    <!-- register -->
+    <div class="panel fade-in" id="reg-panel">
+      <h3>③ Loophole register</h3>
+      <p class="sub">Ranked by expected exposure, weighted by plausibility and low detectability. Patch a finding and the register re-scores — iterate until clean.</p>
+      <div class="reg-toolbar" id="reg-stats"></div>
+      <div id="register"></div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ============ APPLICANT MODE ============ -->
+<div id="view-applicant" class="hidden">
+  <div class="hero">
+    <h2>Screen an applicant against the loophole surface</h2>
+    <p>Given a specific applicant under existing policy, RuleBender checks what they are <em>incentivised and positioned</em> to exploit — reasoning about the benefit on offer, the verification gaps in their declared fields, and the boundaries they sit near.</p>
+  </div>
+
+  <div class="panel">
+    <div class="grid2">
+      <div>
+        <label class="fld">Sample applicant (employer) profile</label>
+        <select id="applicant-select" onchange="renderApplicant()">
+          <option value="acme" selected>Acme Facility Services Pte Ltd — Services sector</option>
+          <option value="build">Sunrise Construction Pte Ltd — Construction sector</option>
+          <option value="shell">Novena Talent Group — new entity, no trading history</option>
+        </select>
+        <div id="applicant-facts" style="margin-top:14px"></div>
+      </div>
+      <div>
+        <label class="fld">RuleBender assessment</label>
+        <div id="applicant-assess"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<footer>
+  <b>RuleBender prototype.</b> Built on real MOM rules (mom.gov.sg), the Employment of Foreign Manpower Act 1990 (sso.agc.gov.sg) and a corpus of prosecuted abuse (MOM/SPF/IRAS releases, AGO reports). Figures current to 15&nbsp;Jul&nbsp;2026 (LQS $1,800 eff. 1&nbsp;Jul&nbsp;2026; S&nbsp;Pass levy $650 flat eff. 1&nbsp;Sep&nbsp;2025; EP min $5,600 eff. now, $6,000 from 1&nbsp;Jan&nbsp;2027). The scheme model is a faithful simplification for demonstration, not an official compliance tool. Exploit narratives are adversarial hypotheses anchored to documented cases — cited inline.
+</footer>
+
+</div>
+
+<script>
+/* ============================================================
+   DATA MODEL  — S Pass / Work Permit quota-and-levy scheme
+   Grounded in the MOM / SSO research briefs.
+   ============================================================ */
+
+const FACTS = [
+  { id:'local_headcount', desc:'Count of local (SC/PR) employees on payroll — drives the foreign-worker quota via the LQS multiplier.',
+    source:'derived', verify:'v-cpf', vlabel:'CPF records', lag:'~2 Saturdays + 3-mo avg',
+    flags:[{t:'Verifies money, not genuineness of work',c:true},{t:'CPF = ground truth'}] },
+  { id:'local_salary', desc:'Monthly gross salary of each local. ≥ $1,800 = 1 full count; $900–$1,799 = ½ count; < $900 = 0.',
+    source:'declared', verify:'v-cpf', vlabel:'CPF + declared', lag:'weekly batch',
+    flags:[{t:'threshold_sensitive: $1,800 / $900',c:true}] },
+  { id:'business_activity', desc:'Declared sector / SSIC — sets the DRC quota ceiling (Services 35% vs Mfg 60% vs Construction 83.3%) and levy tier.',
+    source:'declared', verify:'v-partial', vlabel:'MOM adjudicates', lag:'~2 working days',
+    flags:[{t:'Light check for non-licensed sectors',c:true}] },
+  { id:'worker_residence', desc:'Declared residential address of each migrant worker (via OFWAS).',
+    source:'declared', verify:'v-none', vlabel:'Logic checks only', lag:'—',
+    flags:[{t:'No physical / occupancy verification',c:true},{t:'the hotel-loophole pattern'}] },
+  { id:'candidate_salary', desc:'S Pass candidate declared fixed monthly salary — must meet the age-graduated qualifying schedule at grant.',
+    source:'declared', verify:'v-none', vlabel:'Trusted at grant', lag:'retrospective',
+    flags:[{t:'Declared-then-trusted; enforced only downstream'}] },
+  { id:'genuine_operation', desc:'That the applying entity is a real, operating business that genuinely needs the workers.',
+    source:'declared', verify:'v-none', vlabel:'Not verified at grant', lag:'—',
+    flags:[{t:'Enables shell-entity structural attacks',c:true}] },
+];
+
+const ELIG = `<span class="k">eligibility</span>:
+  all_of:
+    - local_count (LQS-weighted, 3-mo avg) drives quota
+    - max_foreign = local_count × sector_multiplier
+        Services × <span class="v">0.538</span> · Mfg × <span class="v">1.5</span>
+        Marine × <span class="v">3</span> · Constr/Process × <span class="v">5</span>
+    - s_pass_holders ≤ sub-DRC × total_workforce
+        Services <span class="v">10%</span> · others <span class="v">15%</span>
+    - candidate_salary ≥ qualifying_schedule(age, sector)
+        S Pass floor <span class="n">$3,300</span> → ceiling <span class="n">$4,800</span>
+    - no_outstanding_levy_arrears
+
+<span class="k">benefit</span>:  <span class="c">(this is a cost the employer minimises)</span>
+  levy_per_s_pass: <span class="n">$650</span>/month  (flat, all sectors)
+  wp_levy: tiered $450–$800 by quota fill
+  <span class="c"># each extra local unlocks foreign capacity —</span>
+  <span class="c"># the "benefit" gamed is quota headroom, not cash</span>`;
+
+const META = `<span class="k">timing</span>:
+  quota_basis: <span class="c">3-month rolling average</span> of local count
+  recompute: every Saturday; ~2 Saturdays after CPF paid
+  <span class="c"># → hire/contribute around the window,</span>
+  <span class="c">#   drop locals after passes secured</span>
+  clawback_on_pass: <span class="c">none</span>  <span class="c"># one-way door</span>
+
+<span class="k">composition</span>:
+  same_local_count_unlocks: [S_Pass_subDRC, WP_DRC]
+  historically_stacked: [Jobs_Support_Scheme, JGI]
+  pr_asymmetry: PR = local for quota &amp; COMPASS-C4,
+                but foreign for COMPASS-C3
+
+<span class="k">legal_basis</span>:
+  EFMA 1990 s5   — work pass required
+  EFMA 1990 s11  — foreign-worker levy
+  EFMA 1990 s22  — false declaration (≤$20k / 2yr)
+  EFMA 1990 s22A — kickbacks (≤$30k / 2yr)
+  EFMA 1990 s22B — phantom employment (6mo–2yr jail)`;
+
+const AGENTS = [
+  { emo:'🏭', name:'Gaming employer', role:'maximise quota, minimise levy',
+    logs:['Probing local-count multiplier…','Testing $1,800 / $900 salary cliffs…','Modelling sector reclassification…'], count:4 },
+  { emo:'🧳', name:'Opportunistic applicant', role:'qualify at the boundary',
+    logs:['Setting declared salary at threshold…','Testing address declaration…','Checking downstream reconciliation…'], count:2 },
+  { emo:'🤝', name:'Intermediary / errant EA', role:'monetise pass access',
+    logs:['Structuring shell entities…','Pricing pay-for-pass…','Routing workers off-declaration…'], count:3 },
+  { emo:'⚖️', name:'Judge agent', role:'score & classify each exploit',
+    logs:['Scoring plausibility × loss…','Estimating detectability…','Fraud vs. legal-but-unintended…'], count:9 },
+];
+
+/* ---- The loophole register: real, sourced ---- */
+const FINDINGS = [
+  {
+    id:'phantom_local', sev:'crit', title:'Phantom local employees inflate the quota',
+    attack:'Structural · Unverified-genuineness', persona:'Gaming employer / syndicate',
+    fraud:'fraud', loss:95, plaus:92, detect:22,
+    exposure:'Very high', exp_note:'each fake local unlocks 0.5–5 foreign workers',
+    mechanism:'The quota keys off local headcount, which MOM measures purely from CPF contribution records. Make token CPF contributions at exactly the $1,800 LQS for Singaporeans/PRs who do no real work, and each "local" unlocks foreign capacity via the sector multiplier — ×1.5 in manufacturing, ×5 in construction. CPF money is real, so the field reads as "verified"; what is never checked at declaration is whether the person actually works there.',
+    patch:'Break the CPF-record-as-ground-truth assumption: cross-check declared locals against genuine-employment signals — IRAS payslip/PAYE data, absence of any second employment footprint, salaries clustered at exactly $1,800, and abnormal foreign-to-local ratios. Add a sustained-tenure requirement before a local counts toward quota.',
+    prec_case:'5 construction firms, "phantom workers" CPF probe (Mar 2026) · 27-person syndicate that brought in 290 migrant workers (2023)',
+    prec_body:'MOM received ~2,000 quota-inflation reports (2021–2023). Prosecuted under EFMA s22B (phantom employment): 6 months–2 years\' jail. The single most exploited control in the entire regime.',
+    prec_url:'https://mothership.sg/2026/04/singapore-phantom-workers-cpf/'
+  },
+  {
+    id:'shell_entity', sev:'crit', title:'Shell company as a pass-vending machine ("pay-for-pass")',
+    attack:'Structural (shell entities)', persona:'Intermediary / errant EA',
+    fraud:'fraud', loss:88, plaus:80, detect:30,
+    exposure:'High', exp_note:'S$2k–5k/mo per foreigner sold',
+    mechanism:'Nothing verifies that the applying entity is a genuine, operating business that needs the workers. Register non-operational companies, make the minimum phantom-local CPF contributions to unlock quota, then sell work passes to foreigners who never work there but gain the right to remain ("pay-to-stay").',
+    patch:'Verify genuine operation before granting quota: ACRA filing history, GST registration and returns, a real bank/revenue footprint, and physical premises. Flag entities whose only financial activity is CPF for a handful of locals plus levy for many foreigners.',
+    prec_case:'Leong Kee Tong — 13 shell companies, 66 work passes, ~S$105,000 proceeds → 40 weeks\' jail (Oct 2025) · 7 shell "Performing Artiste" outlets, 53 passes revoked (Sep 2025)',
+    prec_body:'Charged under EFMA s22B. Foreign applicants permanently barred; employment-agency licences suspended.',
+    prec_url:'https://www.mom.gov.sg/newsroom/press-releases/2025/0904-17-arrested-for-employment-offences-shell-peos'
+  },
+  {
+    id:'kickback', sev:'crit', title:'Declared salary never paid + kickback',
+    attack:'Unverified-field abuse · Boundary', persona:'Employer + worker',
+    fraud:'fraud', loss:70, plaus:78, detect:38,
+    exposure:'High', exp_note:'threshold met on paper only',
+    mechanism:'Candidate salary is declared-then-trusted at grant and only reconciled to CPF downstream. Declare the salary needed to clear the qualifying schedule, pay less in practice, and recover the gap through an illegal kickback — or charge the worker for the job outright.',
+    patch:'Reconcile declared vs. CPF-contributed salary automatically at and after grant; auto-flag clusters sitting exactly at the qualifying floor; make the reconciliation a gating condition on renewal rather than a retrospective audit.',
+    prec_case:'Wonderful Agency Pte Ltd (charged May 2026) — 14 work-pass applications, S$2,000/mo declared but not paid, plus a S$500 kickback collected from a worker',
+    prec_body:'Charged under EFMA s22A (kickbacks, ≤S$30k / 2 yr) and s22 false salary declaration. Conviction → permanent bar from employing foreign workers.',
+    prec_url:'https://www.hcamag.com/asia/specialisation/employment-law/singapore-company-charged-in-work-pass-fraud-and-kickback-scheme/577041'
+  },
+  {
+    id:'sector', sev:'high', title:'Business-activity / sector misdeclaration',
+    attack:'Unverified-field abuse', persona:'Gaming employer',
+    fraud:'fraud', loss:64, plaus:70, detect:44,
+    exposure:'Medium–High', exp_note:'unlocks a looser DRC & levy tier',
+    mechanism:'The declared sector sets the quota ceiling and levy tier, and for non-licensed activities MOM largely adjudicates the declaration rather than deriving it from ACRA. Declaring "manufacturing" (60% DRC, 15% S Pass sub-DRC) instead of "services" (35% / 10%) — or an occupation that fits the Non-Traditional Sources list — buys more foreign headroom and cheaper passes.',
+    patch:'Cross-check the declared activity against the ACRA SSIC code, GST returns and, for regulated sectors, the relevant licence; trigger a site verification when the declared sector is materially more favourable than the registered one.',
+    prec_case:'Wonderful Agency — workers declared as "food processing" to fit the NTS Occupation List, then deployed to massage parlours & spas',
+    prec_body:'Sector/occupation misdeclaration to access a channel the workers did not qualify for. A dedicated prosecution purely for SSIC-tier gaming was not located — the grey-zone variant sits closer to legal-but-unintended.',
+    prec_url:'https://www.humanresourcesonline.net/2-singaporeans-an-employment-agency-charged-in-court-over-alleged-false-work-pass-declarations-and-kickbacks'
+  },
+  {
+    id:'stacking', sev:'high', title:'One inflated headcount, many benefit streams',
+    attack:'Composition / stacking', persona:'Gaming employer',
+    fraud:'fraud', loss:74, plaus:66, detect:34,
+    exposure:'High', exp_note:'quota + wage subsidy from one lie',
+    mechanism:'The same local headcount that unlocks S Pass and Work Permit quota also drove COVID-era wage subsidies (Jobs Support Scheme, JGI), which auto-computed payouts from the very same CPF/payroll records. A single set of phantom locals therefore paid off across multiple schemes at once — the composition surface no single scheme reviews.',
+    patch:'Share one audited source-of-truth headcount across schemes and run cross-scheme anomaly detection, so an employer cannot claim quota and subsidy off the same unverified declaration. Model the composition graph explicitly at design time.',
+    prec_case:'RH Kingsmen — fabricated CPF for 4 non-existent staff → S$78,032 JGI + S$20,264 SGUnited (charged Mar 2026) · IRAS withheld S$85m of JSS/JGI from 2,600 employers pending review',
+    prec_body:'Prosecuted under Penal Code s420 cheating & s477A falsification. Demonstrates the identical verification gap being addressed downstream (withholding, audit) rather than at claim time.',
+    prec_url:'https://www.police.gov.sg/Media-Hub/News/2026/03/20260324_two_men_to_be_charged_with_cheating_and_falsification_of_accounts_offences'
+  },
+  {
+    id:'timing', sev:'high', title:'Timing games on the 3-month averaging window',
+    attack:'Timing attack', persona:'Gaming employer',
+    fraud:'gaming', loss:52, plaus:74, detect:40,
+    exposure:'Medium', exp_note:'quota held while locals are transient',
+    mechanism:'Quota is a 3-month rolling average recomputed weekly, with a ~2-Saturday CPF lag and no clawback once passes are issued. Concentrate genuine-but-marginal local hires (or contributions) into the averaging window to lift the count when passes are applied for, then let the locals lapse — the foreign passes are already a one-way door.',
+    patch:'Require the local ratio to be sustained (mirror COMPASS C6\'s "≥ maintained for 3 consecutive months" renewal test); introduce quota clawback / pass non-renewal when the supporting local headcount falls after issuance.',
+    prec_case:'No standalone prosecution — structurally enabled by MOM\'s published weekly-recompute + 3-month-average + no-clawback design',
+    prec_body:'Grey-zone: uses real CPF money and marginal-but-real hires, so it can stay inside the letter of the rules. Flagged as legal-but-unintended gaming for the officer to close by redesign.',
+    prec_url:'https://www.mom.gov.sg/faq/work-pass-general/i-have-just-hired-local-employees-and-paid-cpf-can-you-update-my-quota-manually-as-it-is-urgent'
+  },
+  {
+    id:'address', sev:'med', title:'Migrant-worker address declaration is unverifiable',
+    attack:'Unverified-field abuse', persona:'Employer / intermediary',
+    fraud:'gaming', loss:40, plaus:72, detect:48,
+    exposure:'Low–Medium', exp_note:'masks illegal housing / deployment',
+    mechanism:'OFWAS validates a declared residential address only against format, owner consent and occupancy-cap logic — never against real-world occupancy. A compliant-looking address can be declared while workers are actually housed or deployed elsewhere, defeating downstream inspection and the housing-standards rules.',
+    patch:'Cross-check declared addresses against utility/telco activity and periodic physical occupancy audits; flag many workers from unrelated employers sharing one address, or churn in the declared address around pass milestones.',
+    prec_case:'Structural — OFWAS is documented as logic-check only; this is the generalisation of the classic "hotel address" loophole in the illustrative schema',
+    prec_body:'Low direct financial loss but a force-multiplier for the shell-entity and off-declaration-deployment patterns above.',
+    prec_url:'https://www.mom.gov.sg/eservices/services/ofwas'
+  },
+  {
+    id:'threshold', sev:'med', title:'Salary-cliff engineering at the LQS boundary',
+    attack:'Boundary probing', persona:'Gaming employer',
+    fraud:'gaming', loss:36, plaus:88, detect:55,
+    exposure:'Low–Medium', exp_note:'lawful but corrosive to intent',
+    mechanism:'The LQS is a hard cliff: $1,800 = one full local, $900 = half. A cost-minimising employer pays locals exactly $1,800 (never a dollar more) purely to maximise unlocked foreign capacity per payroll dollar — the wage floor becomes a wage ceiling, inverting the policy\'s intent.',
+    patch:'This one is lawful, so patch by redesign, not enforcement: replace the step function with a smooth contribution curve so there is no single magic number to cluster at, and monitor the share of locals paid within ±1% of the threshold as a health metric.',
+    prec_case:'No prosecution possible — inside the letter of the rules. The canonical legal-but-unintended finding the judge separates from outright fraud.',
+    prec_body:'Included to show the register distinguishes fraud from gaming: this is a rule-design smell, not a crime, and the recommended patch is a reword, not a referral.',
+    prec_url:'https://www.mom.gov.sg/employment-practices/progressive-wage-model/local-qualifying-salary'
+  },
+];
+
+/* ============================================================
+   RENDERING
+   ============================================================ */
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const patched = new Set();
+
+function setMode(m){
+  $('#mode-scheme').classList.toggle('on', m==='scheme');
+  $('#mode-applicant').classList.toggle('on', m==='applicant');
+  $('#view-scheme').classList.toggle('hidden', m!=='scheme');
+  $('#view-applicant').classList.toggle('hidden', m!=='applicant');
+  if(m==='applicant') renderApplicant();
+}
+
+$('#scheme-select').addEventListener('change', e=>{
+  $('#paste-area').classList.toggle('hidden', e.target.value!=='paste');
+});
+
+const srcPill = s => s==='declared'
+  ? '<span class="pill declared">DECLARED</span>'
+  : s==='derived' ? '<span class="pill derived">DERIVED</span>' : '';
+const vPill = (v,l) => `<span class="pill ${v}">${l}</span>`;
+
+function renderFacts(){
+  $('#facts-body').innerHTML = FACTS.map(f=>`
+    <tr>
+      <td><span class="fact-id">${f.id}</span><div class="fact-desc">${f.desc}</div></td>
+      <td>${srcPill(f.source)}</td>
+      <td>${vPill(f.verify,f.vlabel)}</td>
+      <td style="font-size:12px;color:var(--muted)">${f.lag}</td>
+      <td>${f.flags.map(fl=>`<span class="flag ${fl.c?'crit':''}">▲ ${fl.t}</span>`).join('')}</td>
+    </tr>`).join('');
+  $('#elig-box').innerHTML = ELIG;
+  $('#meta-box').innerHTML = META;
+}
+
+const sevColor = s => ({crit:'var(--crit)',high:'var(--high)',med:'var(--med)'}[s]);
+function scoreFill(val, invert){
+  // invert=true means low is worse (detectability): low value -> red
+  const v = invert ? 100-val : val;
+  const c = v>66?'var(--crit)':v>40?'var(--high)':'var(--low)';
+  return `<div class="s-bar"><div class="s-fill" style="width:${val}%;background:${c}"></div></div>`;
+}
+
+function renderRegister(){
+  const active = FINDINGS.filter(f=>!patched.has(f.id));
+  const open = active.length, tot = FINDINGS.length;
+  const exposure = active.reduce((a,f)=>a+f.loss,0);
+  const fraud = active.filter(f=>f.fraud==='fraud').length;
+  $('#reg-stats').innerHTML = `
+    <div class="stat"><div class="lbl">Open findings</div><div class="val">${open}<small> / ${tot}</small></div></div>
+    <div class="stat"><div class="lbl">Outright fraud</div><div class="val" style="color:var(--crit)">${fraud}</div></div>
+    <div class="stat"><div class="lbl">Legal-but-gaming</div><div class="val" style="color:var(--med)">${active.length-fraud}</div></div>
+    <div class="stat"><div class="lbl">Aggregate exposure</div><div class="val">${exposure}<small> pts</small></div></div>
+    <div class="stat" style="flex:1;min-width:180px;display:flex;flex-direction:column;justify-content:center">
+      <div class="lbl">Register status</div>
+      <div class="val" style="font-size:16px;color:${open?'var(--high)':'var(--low)'}">${open? '▲ '+open+' to patch' : '✓ Clean — ship it'}</div>
+    </div>`;
+
+  // sort: open findings by loss desc, patched to bottom
+  const ordered = [...FINDINGS].sort((a,b)=>{
+    const pa=patched.has(a.id), pb=patched.has(b.id);
+    if(pa!==pb) return pa?1:-1;
+    return b.loss-a.loss;
+  });
+
+  $('#register').innerHTML = ordered.map((f,i)=>{
+    const isP = patched.has(f.id);
+    return `
+    <div class="finding sev-${f.sev} ${isP?'patched':''}" id="fd-${f.id}">
+      <div class="f-head" onclick="toggleF('${f.id}')">
+        <div class="f-rank">#${i+1}</div>
+        <div class="f-main">
+          <div class="f-title">${f.title}
+            ${isP?'<span class="badge patched">✓ Patched</span>':`<span class="badge ${f.fraud}">${f.fraud==='fraud'?'Fraud':'Legal-but-gaming'}</span>`}
+            <span class="badge attack">${f.attack}</span>
+          </div>
+          <div class="f-meta">
+            <span>Persona: <b>${f.persona}</b></span>
+            <span>Exposure: <b>${f.exposure}</b> — ${f.exp_note}</span>
+          </div>
+        </div>
+        <div class="f-scores">
+          <div class="score"><div class="s-lbl">Expected loss</div>${scoreFill(f.loss)}<div class="s-val">${f.loss}</div></div>
+          <div class="score"><div class="s-lbl">Plausibility</div>${scoreFill(f.plaus)}<div class="s-val">${f.plaus}</div></div>
+          <div class="score"><div class="s-lbl">Detectability</div>${scoreFill(f.detect)}<div class="s-val">${f.detect}</div></div>
+        </div>
+        <div class="chev">▶</div>
+      </div>
+      <div class="f-body"><div class="f-body-inner">
+        <h5>Exploit path</h5><p>${f.mechanism}</p>
+        <div class="patch-box">
+          <h5>◆ Recommended patch</h5><p style="margin-bottom:10px">${f.patch}</p>
+          ${isP
+            ? `<button class="patch-btn undo" onclick="event.stopPropagation();unpatch('${f.id}')">↺ Undo patch &amp; re-open</button>`
+            : `<button class="patch-btn" onclick="event.stopPropagation();applyPatch('${f.id}')">✓ Apply patch &amp; rerun</button>`}
+        </div>
+        <div class="precedent">
+          <h5>⚑ Real-world precedent</h5>
+          <div class="case">${f.prec_case}</div>
+          <p style="margin-bottom:8px">${f.prec_body}</p>
+          <a href="${f.prec_url}" target="_blank" rel="noopener">Source ↗</a>
+        </div>
+      </div></div>
+    </div>`;
+  }).join('');
+}
+
+let openF = null;
+function toggleF(id){
+  const el = $('#fd-'+id);
+  const wasOpen = el.classList.contains('open');
+  $$('.finding.open').forEach(e=>e.classList.remove('open'));
+  if(!wasOpen) el.classList.add('open');
+}
+function applyPatch(id){ patched.add(id); renderRegister(); flash(id); }
+function unpatch(id){ patched.delete(id); renderRegister(); flash(id); }
+function flash(id){ const el=$('#fd-'+id); if(el){el.classList.add('fade-in'); setTimeout(()=>el.classList.remove('fade-in'),400);} }
+
+/* ---- pipeline animation ---- */
+let ran=false;
+function runPipeline(){
+  const btn=$('#run-btn'); btn.disabled=true; btn.innerHTML='<span class="spin"></span> Running…';
+  const stages=$$('.stage'); stages.forEach(s=>s.classList.remove('active','done'));
+  $('#results').classList.add('hidden');
+  renderFacts(); renderAgents(true);
+
+  let i=0;
+  const step=()=>{
+    if(i>0){ stages[i-1].classList.remove('active'); stages[i-1].classList.add('done'); }
+    if(i<stages.length){
+      stages[i].classList.add('active');
+      stages[i].querySelector('.tick').innerHTML='<span class="spin"></span>';
+      if(i===1) setTimeout(()=>animateAgents(), 200);
+      i++; setTimeout(step, 950);
+    } else {
+      btn.disabled=false; btn.innerHTML='↻ Re-run red-team';
+      $('#results').classList.remove('hidden');
+      renderRegister();
+      if(!ran){ setTimeout(()=>$('#results').scrollIntoView({behavior:'smooth',block:'start'}),100); ran=true; }
+    }
+  };
+  step();
+}
+
+function renderAgents(reset){
+  $('#agents').innerHTML = AGENTS.map((a,idx)=>`
+    <div class="agent" id="ag-${idx}">
+      <div class="a-head"><div class="av">${a.emo}</div>
+        <div><div class="a-name">${a.name}</div><div class="a-role">${a.role}</div></div></div>
+      <div class="a-log" id="ag-log-${idx}">${reset?'Idle — awaiting rule model':a.logs[a.logs.length-1]}</div>
+      <div class="a-count" id="ag-cnt-${idx}"></div>
+    </div>`).join('');
+}
+function animateAgents(){
+  AGENTS.forEach((a,idx)=>{
+    let j=0;
+    const log=$('#ag-log-'+idx), cnt=$('#ag-cnt-'+idx);
+    const tick=()=>{
+      if(j<a.logs.length){ if(log) log.innerHTML='<span class="spin" style="display:inline-block;vertical-align:-1px;margin-right:6px"></span>'+a.logs[j]; j++; setTimeout(tick, 560); }
+      else { if(log) log.textContent = idx===3?'Scored all candidate exploits.':'Exploit paths surfaced.';
+             if(cnt) cnt.textContent = idx===3?`⚖ ${a.count} findings scored`:`✚ ${a.count} exploit paths`; }
+    };
+    setTimeout(tick, idx*180);
+  });
+}
+
+/* ============================================================
+   APPLICANT SCREENING MODE
+   ============================================================ */
+const APPLICANTS = {
+  acme:{
+    name:'Acme Facility Services Pte Ltd', sector:'Services',
+    facts:[
+      ['Declared sector','Services (DRC 35%, S Pass sub-DRC 10%)'],
+      ['Local employees on payroll','20 (SC/PR)'],
+      ['— of which at exactly $1,800','12'],
+      ['— of which at exactly $900 (½ count)','8 → count as 4'],
+      ['LQS-weighted local count','16'],
+      ['Foreign capacity unlocked','16 × 0.538 ≈ 8 workers'],
+      ['S Pass holders sought','7'],
+      ['Trading history','2 years, thin margins'],
+    ],
+    risk:74, band:'High',
+    incentives:[
+      { t:'Salary-cliff clustering (20 of 20 locals at exactly $1,800 or $900)', d:'Every local is paid to the dollar of a counting threshold and no more — a textbook boundary-engineering signature. Lawful, but the LQS floor is functioning as a ceiling. Maps to finding #8.' },
+      { t:'Strong incentive to inflate the local count', d:'In Services each local unlocks only ~0.54 foreign workers, so the marginal value of one more (even phantom) local is high relative to a $1,800 CPF outlay. The verification map shows local_headcount is CPF-verified but not genuineness-verified. Maps to finding #1.' },
+      { t:'Thin margins raise the kickback temptation', d:'Declared candidate salary is trusted at grant and only reconciled downstream — an employer under cost pressure is positioned to declare-high / pay-low. Maps to finding #3.' },
+    ],
+    verdict:'Screen the 8 half-count locals for genuine employment (IRAS payslip cross-check) and audit the ±$1,800 salary cluster before approving the 7 S Passes.'
+  },
+  build:{
+    name:'Sunrise Construction Pte Ltd', sector:'Construction',
+    facts:[
+      ['Declared sector','Construction (DRC 83.3%, sub-DRC 15%)'],
+      ['Local employees on payroll','10 (SC/PR)'],
+      ['LQS-weighted local count','10'],
+      ['Foreign capacity unlocked','10 × 5 = 50 workers'],
+      ['Migrant-worker addresses declared','all via OFWAS, one dormitory block'],
+      ['Trading history','6 years, active BCA projects'],
+    ],
+    risk:52, band:'Medium',
+    incentives:[
+      { t:'High multiplier magnifies every phantom local (×5)', d:'In construction one local unlocks five foreign workers, so a single phantom local is worth five times what it is in services. The payoff-to-cost ratio on quota inflation is the highest of any sector. Maps to finding #1.' },
+      { t:'Address declaration is unverifiable at scale', d:'50 workers\' residential addresses pass only OFWAS logic checks. Worth a physical occupancy audit given the volume. Maps to finding #7.' },
+      { t:'Genuine operation lowers structural-attack risk', d:'6 years of BCA project history and real revenue make the shell-entity pattern (finding #2) unlikely here — the entity is real; the residual risk is headcount inflation, not a phantom company.' },
+    ],
+    verdict:'Genuine business, but the ×5 multiplier makes local-count integrity critical. Prioritise CPF-vs-IRAS genuineness checks on the 10 locals and a dormitory occupancy audit.'
+  },
+  shell:{
+    name:'Novena Talent Group Pte Ltd', sector:'Services (declared)',
+    facts:[
+      ['Incorporated','3 weeks ago'],
+      ['Trading history','None — no GST registration, no revenue'],
+      ['Local employees on payroll','5, all incorporated-date CPF start'],
+      ['— all at exactly $1,800','yes'],
+      ['Foreign passes sought','9 (immediately)'],
+      ['Directors','2 prior entities struck off'],
+      ['genuine_operation verified?','No — not checked at grant'],
+    ],
+    risk:91, band:'Critical',
+    incentives:[
+      { t:'Every structural red flag for a pass-vending shell', d:'New entity, no revenue, five locals who all started CPF on the incorporation date at exactly $1,800, and an immediate request for nine foreign passes. This is the Leong Kee Tong shell pattern almost line for line. Maps to finding #2.' },
+      { t:'genuine_operation is never verified', d:'The rule model exposes that no field confirms the entity is a real, operating business that needs the workers — so nothing at grant stops this. Maps to findings #1 and #2.' },
+      { t:'Director history compounds the risk', d:'Two previously struck-off entities is a phoenix-company signal that no scheme field captures, but an ACRA cross-check would surface.' },
+    ],
+    verdict:'Do not grant on declaration. Refer for genuine-operation verification (ACRA/GST/premises) and treat the five identical-salary locals as suspected phantom employees before any pass is issued.'
+  }
+};
+
+function renderApplicant(){
+  const a = APPLICANTS[$('#applicant-select').value];
+  $('#applicant-facts').innerHTML = a.facts.map(([k,v])=>`<div class="kv"><span>${k}</span><b>${v}</b></div>`).join('')
+    + `<div class="note">Fields shown as the applicant declares them; RuleBender reads each against the scheme's verification map.</div>`;
+
+  const c = a.risk>80?'var(--crit)':a.risk>60?'var(--high)':a.risk>40?'var(--med)':'var(--low)';
+  $('#applicant-assess').innerHTML = `
+    <div class="risk-meter">
+      <div class="risk-dial" style="background:conic-gradient(${c} ${a.risk*3.6}deg, var(--line) 0)">
+        <div style="width:76px;height:76px;border-radius:50%;background:var(--panel2);display:grid;place-items:center">
+          <div><div class="rd-val" style="color:${c}">${a.risk}</div><div class="rd-lbl">${a.band} risk</div></div>
+        </div>
+      </div>
+      <div style="flex:1">
+        <div style="font-weight:700;font-size:15px;margin-bottom:3px">${a.name}</div>
+        <div style="font-size:13px;color:var(--muted)">Exploit-exposure score across the loophole surface, weighted by what this applicant is positioned and <em>incentivised</em> to do.</div>
+      </div>
+    </div>
+    <div class="section-title">What they're incentivised to exploit</div>
+    ${a.incentives.map(i=>`<div class="incentive"><div class="i-t">▲ ${i.t}</div><div class="i-d">${i.d}</div></div>`).join('')}
+    <div class="patch-box" style="margin-top:6px"><h5 style="color:var(--low)">◆ Recommended officer action</h5><p style="margin:0;font-size:13.5px">${a.verdict}</p></div>`;
+}
+
+/* init */
+renderFacts();
+renderAgents(true);
+</script>
+</body>
+</html>
